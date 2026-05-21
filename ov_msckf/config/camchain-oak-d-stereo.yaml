@@ -1,0 +1,55 @@
+cam0:
+  cam_overlaps:
+  - 1
+  camera_model: pinhole
+  distortion_coeffs:
+  - 0
+  - 0
+  - 0
+  - 0
+  distortion_model: radtan
+  intrinsics:
+  - 806.21661377
+  - 806.21661377
+  - 634.72802734
+  - 380.60055542
+  resolution:
+  - 1280
+  - 720
+  rostopic: /oakd/stereo_ir/left/image_rect
+cam1:
+  T_cn_cnm1:
+  - -  9.99659956e-01
+    - -2.60298960e-02
+    - -1.54462887e-03
+    - -7.49324608e+00
+  - -  2.60421559e-02
+    -  9.99624431e-01 
+    -  8.53362773e-03
+    - -9.50285271e-02
+  - -  1.32191926e-03
+    - -8.57095141e-03
+    -  9.99962389e-01
+    - -6.73941672e-02
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  cam_overlaps:
+  - 0
+  camera_model: pinhole
+  distortion_coeffs:
+  - 0
+  - 0
+  - 0
+  - 0
+  distortion_model: radtan
+  intrinsics:
+  - 806.62677002
+  - 806.62677002
+  - 656.69677734
+  - 378.07858276
+  resolution:
+  - 1280
+  - 720
+  rostopic: /oakd/stereo_ir/right/image_rect

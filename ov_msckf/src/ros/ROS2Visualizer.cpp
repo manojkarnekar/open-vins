@@ -87,6 +87,8 @@ ROS2Visualizer::ROS2Visualizer(std::shared_ptr<rclcpp::Node> node, std::shared_p
   if (node->has_parameter("publish_calibration_tf")) {
     node->get_parameter<bool>("publish_calibration_tf", publish_calibration_tf);
   }
+  // publish_global2imu_tf = false;
+  // publish_calibration_tf = false;
 
   // Load groundtruth if we have it and are not doing simulation
   // NOTE: needs to be a csv ASL format file
@@ -160,22 +162,85 @@ ROS2Visualizer::ROS2Visualizer(std::shared_ptr<rclcpp::Node> node, std::shared_p
   }
 }
 
+// void ROS2Visualizer::setup_subscribers(std::shared_ptr<ov_core::YamlParser> parser) {
+
+//   // We need a valid parser
+//   assert(parser != nullptr);
+
+//   // Create imu subscriber (handle legacy ros param info)
+//   std::string topic_imu;
+//   _node->declare_parameter<std::string>("topic_imu", "/imu0");
+//   _node->get_parameter("topic_imu", topic_imu);
+//   parser->parse_external("relative_config_imu", "imu0", "rostopic", topic_imu);
+//   sub_imu = _node->create_subscription<sensor_msgs::msg::Imu>(topic_imu, rclcpp::SensorDataQoS(),
+//                                                               std::bind(&ROS2Visualizer::callback_inertial, this, std::placeholders::_1));
+//   PRINT_INFO("subscribing to IMU: %s\n", topic_imu.c_str());
+
+//   // Logic for sync stereo subscriber
+//   // https://answers.ros.org/question/96346/subscribe-to-two-image_raws-with-one-function/?answer=96491#post-id-96491
+//   if (_app->get_params().state_options.num_cameras == 2) {
+//     // Read in the topics
+//     std::string cam_topic0, cam_topic1;
+//     _node->declare_parameter<std::string>("topic_camera" + std::to_string(0), "/cam" + std::to_string(0) + "/image_raw");
+//     _node->get_parameter("topic_camera" + std::to_string(0), cam_topic0);
+//     _node->declare_parameter<std::string>("topic_camera" + std::to_string(1), "/cam" + std::to_string(1) + "/image_raw");
+//     _node->get_parameter("topic_camera" + std::to_string(1), cam_topic1);
+//     parser->parse_external("relative_config_imucam", "cam" + std::to_string(0), "rostopic", cam_topic0);
+//     parser->parse_external("relative_config_imucam", "cam" + std::to_string(1), "rostopic", cam_topic1);
+//     // Create sync filter (they have unique pointers internally, so we have to use move logic here...)
+//     auto image_sub0 = std::make_shared<message_filters::Subscriber<sensor_msgs::msg::Image>>(_node, cam_topic0);
+//     auto image_sub1 = std::make_shared<message_filters::Subscriber<sensor_msgs::msg::Image>>(_node, cam_topic1);
+//     auto sync = std::make_shared<message_filters::Synchronizer<sync_pol>>(sync_pol(10), *image_sub0, *image_sub1);
+//     sync->registerCallback(std::bind(&ROS2Visualizer::callback_stereo, this, std::placeholders::_1, std::placeholders::_2, 0, 1));
+//     // sync->registerCallback([](const sensor_msgs::msg::Image::SharedPtr msg0, const sensor_msgs::msg::Image::SharedPtr msg1)
+//     // {callback_stereo(msg0, msg1, 0, 1);});
+//     // sync->registerCallback(&callback_stereo2); // since the above two alternatives fail to compile for some reason
+//     // Append to our vector of subscribers
+//     sync_cam.push_back(sync);
+//     sync_subs_cam.push_back(image_sub0);
+//     sync_subs_cam.push_back(image_sub1);
+//     PRINT_INFO("subscribing to cam (stereo): %s\n", cam_topic0.c_str());
+//     PRINT_INFO("subscribing to cam (stereo): %s\n", cam_topic1.c_str());
+//   } else {
+//     // Now we should add any non-stereo callbacks here
+//     for (int i = 0; i < _app->get_params().state_options.num_cameras; i++) {
+//       // read in the topic
+//       std::string cam_topic;
+//       _node->declare_parameter<std::string>("topic_camera" + std::to_string(i), "/cam" + std::to_string(i) + "/image_raw");
+//       _node->get_parameter("topic_camera" + std::to_string(i), cam_topic);
+//       parser->parse_external("relative_config_imucam", "cam" + std::to_string(i), "rostopic", cam_topic);
+//       // create subscriber
+//       // auto sub = _node->create_subscription<sensor_msgs::msg::Image>(
+//       //    cam_topic, rclcpp::SensorDataQoS(), std::bind(&ROS2Visualizer::callback_monocular, this, std::placeholders::_1, i));
+//       auto sub = _node->create_subscription<sensor_msgs::msg::Image>(
+//           cam_topic, 10, [this, i](const sensor_msgs::msg::Image::SharedPtr msg0) { callback_monocular(msg0, i); });
+//       subs_cam.push_back(sub);
+//       PRINT_INFO("subscribing to cam (mono): %s\n", cam_topic.c_str());
+//     }
+//   }
+// }
+
 void ROS2Visualizer::setup_subscribers(std::shared_ptr<ov_core::YamlParser> parser) {
 
   // We need a valid parser
   assert(parser != nullptr);
 
-  // Create imu subscriber (handle legacy ros param info)
+  // Create QoS profile for IMU and camera
+  rclcpp::QoS qos_profile(10); // Keep last 10 messages
+  qos_profile.reliable(); // Reliable policy
+
+  // Create IMU subscriber (handle legacy ros param info)
   std::string topic_imu;
   _node->declare_parameter<std::string>("topic_imu", "/imu0");
   _node->get_parameter("topic_imu", topic_imu);
   parser->parse_external("relative_config_imu", "imu0", "rostopic", topic_imu);
-  sub_imu = _node->create_subscription<sensor_msgs::msg::Imu>(topic_imu, rclcpp::SensorDataQoS(),
-                                                              std::bind(&ROS2Visualizer::callback_inertial, this, std::placeholders::_1));
-  PRINT_INFO("subscribing to IMU: %s\n", topic_imu.c_str());
+
+  sub_imu = _node->create_subscription<sensor_msgs::msg::Imu>(
+      topic_imu, qos_profile,
+      std::bind(&ROS2Visualizer::callback_inertial, this, std::placeholders::_1));
+  PRINT_INFO("Subscribing to IMU: %s\n", topic_imu.c_str());
 
   // Logic for sync stereo subscriber
-  // https://answers.ros.org/question/96346/subscribe-to-two-image_raws-with-one-function/?answer=96491#post-id-96491
   if (_app->get_params().state_options.num_cameras == 2) {
     // Read in the topics
     std::string cam_topic0, cam_topic1;
@@ -185,38 +250,42 @@ void ROS2Visualizer::setup_subscribers(std::shared_ptr<ov_core::YamlParser> pars
     _node->get_parameter("topic_camera" + std::to_string(1), cam_topic1);
     parser->parse_external("relative_config_imucam", "cam" + std::to_string(0), "rostopic", cam_topic0);
     parser->parse_external("relative_config_imucam", "cam" + std::to_string(1), "rostopic", cam_topic1);
-    // Create sync filter (they have unique pointers internally, so we have to use move logic here...)
+
+    // Use message_filters::Subscriber without QoS in constructor
     auto image_sub0 = std::make_shared<message_filters::Subscriber<sensor_msgs::msg::Image>>(_node, cam_topic0);
     auto image_sub1 = std::make_shared<message_filters::Subscriber<sensor_msgs::msg::Image>>(_node, cam_topic1);
+
     auto sync = std::make_shared<message_filters::Synchronizer<sync_pol>>(sync_pol(10), *image_sub0, *image_sub1);
     sync->registerCallback(std::bind(&ROS2Visualizer::callback_stereo, this, std::placeholders::_1, std::placeholders::_2, 0, 1));
-    // sync->registerCallback([](const sensor_msgs::msg::Image::SharedPtr msg0, const sensor_msgs::msg::Image::SharedPtr msg1)
-    // {callback_stereo(msg0, msg1, 0, 1);});
-    // sync->registerCallback(&callback_stereo2); // since the above two alternatives fail to compile for some reason
-    // Append to our vector of subscribers
+
+    // Store message filters subscribers in a separate vector
     sync_cam.push_back(sync);
     sync_subs_cam.push_back(image_sub0);
     sync_subs_cam.push_back(image_sub1);
-    PRINT_INFO("subscribing to cam (stereo): %s\n", cam_topic0.c_str());
-    PRINT_INFO("subscribing to cam (stereo): %s\n", cam_topic1.c_str());
+    PRINT_INFO("Subscribing to cam (stereo): %s\n", cam_topic0.c_str());
+    PRINT_INFO("Subscribing to cam (stereo): %s\n", cam_topic1.c_str());
   } else {
     // Now we should add any non-stereo callbacks here
     for (int i = 0; i < _app->get_params().state_options.num_cameras; i++) {
-      // read in the topic
+      // Read in the topic
       std::string cam_topic;
       _node->declare_parameter<std::string>("topic_camera" + std::to_string(i), "/cam" + std::to_string(i) + "/image_raw");
       _node->get_parameter("topic_camera" + std::to_string(i), cam_topic);
       parser->parse_external("relative_config_imucam", "cam" + std::to_string(i), "rostopic", cam_topic);
-      // create subscriber
-      // auto sub = _node->create_subscription<sensor_msgs::msg::Image>(
-      //    cam_topic, rclcpp::SensorDataQoS(), std::bind(&ROS2Visualizer::callback_monocular, this, std::placeholders::_1, i));
-      auto sub = _node->create_subscription<sensor_msgs::msg::Image>(
-          cam_topic, 10, [this, i](const sensor_msgs::msg::Image::SharedPtr msg0) { callback_monocular(msg0, i); });
-      subs_cam.push_back(sub);
-      PRINT_INFO("subscribing to cam (mono): %s\n", cam_topic.c_str());
+
+      // Use message_filters::Subscriber without QoS in constructor
+      auto sub = std::make_shared<message_filters::Subscriber<sensor_msgs::msg::Image>>(_node, cam_topic);
+
+      // Store these in a separate vector for monocular cameras
+      sync_subs_cam.push_back(sub);
+      PRINT_INFO("Subscribing to cam (mono): %s\n", cam_topic.c_str());
     }
   }
 }
+
+
+
+
 
 void ROS2Visualizer::visualize() {
 
@@ -288,40 +357,56 @@ void ROS2Visualizer::visualize_odometry(double timestamp) {
     odomIinM.header.frame_id = "global";
 
     // The POSE component (orientation and position)
-    odomIinM.pose.pose.orientation.x = state_plus(0);
-    odomIinM.pose.pose.orientation.y = state_plus(1);
+    odomIinM.pose.pose.orientation.x = -state_plus(0);
+    odomIinM.pose.pose.orientation.y = -state_plus(1);
     odomIinM.pose.pose.orientation.z = state_plus(2);
     odomIinM.pose.pose.orientation.w = state_plus(3);
-    odomIinM.pose.pose.position.x = state_plus(4);
-    odomIinM.pose.pose.position.y = state_plus(5);
+    odomIinM.pose.pose.position.x = -state_plus(4);
+    odomIinM.pose.pose.position.y = -state_plus(5);
     odomIinM.pose.pose.position.z = state_plus(6);
+
+    tf2::Transform static_transform_;
+    static_transform_.setOrigin(tf2::Vector3(0.28, 0.0, 0.28));
+    tf2::Quaternion q(0.0, 0.7071068, 0.0, 0.7071068);
+    static_transform_.setRotation(q);
+    tf2::Vector3 angular_velocity(state_plus(10), state_plus(11), state_plus(12));
+    tf2::Vector3 transformed_angular_velocity = static_transform_.getBasis() * angular_velocity;
 
     // The TWIST component (angular and linear velocities)
     odomIinM.child_frame_id = "imu";
-    odomIinM.twist.twist.linear.x = state_plus(7);   // vel in local frame
+    odomIinM.twist.twist.linear.x = state_plus(9);   // vel in local frame
     odomIinM.twist.twist.linear.y = state_plus(8);   // vel in local frame
-    odomIinM.twist.twist.linear.z = state_plus(9);   // vel in local frame
-    odomIinM.twist.twist.angular.x = state_plus(10); // we do not estimate this...
-    odomIinM.twist.twist.angular.y = state_plus(11); // we do not estimate this...
-    odomIinM.twist.twist.angular.z = state_plus(12); // we do not estimate this...
+    odomIinM.twist.twist.linear.z = -state_plus(7);   // vel in local frame
+    odomIinM.twist.twist.angular.x = transformed_angular_velocity.x();; // we do not estimate this...
+    odomIinM.twist.twist.angular.y = transformed_angular_velocity.y();; // we do not estimate this...
+    odomIinM.twist.twist.angular.z = transformed_angular_velocity.z();; // we do not estimate this...
 
-    // Finally set the covariance in the message (in the order position then orientation as per ros convention)
-    Eigen::Matrix<double, 12, 12> Phi = Eigen::Matrix<double, 12, 12>::Zero();
+    Eigen::Matrix<double, 12, 12> Phi = Eigen::Matrix<double, 12, 12>::Identity();
     Phi.block(0, 3, 3, 3).setIdentity();
     Phi.block(3, 0, 3, 3).setIdentity();
-    Phi.block(6, 6, 6, 6).setIdentity();
-    cov_plus = Phi * cov_plus * Phi.transpose();
+
+    Eigen::Matrix<double, 12, 12> T = Eigen::Matrix<double, 12, 12>::Zero();
+    
+    T.block<3,3>(0,0) = (Eigen::Matrix3d() << -1, 0, 0, 0, -1, 0, 0, 0, 1).finished();
+    T.block<3,3>(3,3) = (Eigen::Matrix3d() << -1, 0, 0, 0, -1, 0, 0, 0, 1).finished();
+    T.block<3,3>(6,6) = (Eigen::Matrix3d() << 0, 0, -1, 0, 1, 0, 1, 0, 0).finished();
+    T.block<3,3>(9,9) = (Eigen::Matrix3d() << 0, 0, 1, 0, 1, 0, -1, 0, 0).finished();
+
+    Eigen::Matrix<double, 12, 12> CombinedTransform = T * Phi;
+
+    cov_plus = CombinedTransform * cov_plus * CombinedTransform.transpose();
+
+    // Copy the results to odomIinM
     for (int r = 0; r < 6; r++) {
-      for (int c = 0; c < 6; c++) {
-        odomIinM.pose.covariance[6 * r + c] = cov_plus(r, c);
-      }
-    }
-    for (int r = 0; r < 6; r++) {
-      for (int c = 0; c < 6; c++) {
-        odomIinM.twist.covariance[6 * r + c] = cov_plus(r + 6, c + 6);
-      }
+        for (int c = 0; c < 6; c++) {
+            odomIinM.pose.covariance[6 * r + c] = cov_plus(r, c);
+            odomIinM.twist.covariance[6 * r + c] = cov_plus(r + 6, c + 6);
+        }
     }
     pub_odomimu->publish(odomIinM);
+
+
+
   }
 
   // Publish our transform on TF
@@ -333,8 +418,35 @@ void ROS2Visualizer::visualize_odometry(double timestamp) {
   trans.header.stamp = _node->now();
   trans.header.frame_id = "global";
   trans.child_frame_id = "imu";
+  trans.transform.translation.x = -trans.transform.translation.x;
+  trans.transform.translation.y = -trans.transform.translation.y;
   if (publish_global2imu_tf) {
     mTfBr->sendTransform(trans);
+  }
+
+  geometry_msgs::msg::TransformStamped bf_trans;
+  bf_trans.header.stamp = _node->now();
+  bf_trans.header.frame_id = "imu";
+  bf_trans.child_frame_id = "base_footprint";
+
+  tf2::Quaternion q_rot, q_orig, q_result;
+  q_rot.setRPY(M_PI, M_PI/2, 0); // Roll = 0, Pitch = -90 degrees, Yaw = 0
+
+  // Get the original quaternion from `trans`
+  q_orig.setX(trans.transform.rotation.x);
+  q_orig.setY(trans.transform.rotation.y);
+  q_orig.setZ(trans.transform.rotation.z);
+  q_orig.setW(trans.transform.rotation.w);
+
+  bf_trans.transform.rotation.x = q_rot.getX();
+  bf_trans.transform.rotation.y = q_rot.getY();
+  bf_trans.transform.rotation.z = q_rot.getZ();
+  bf_trans.transform.rotation.w = q_rot.getW();
+  bf_trans.transform.translation.x = 0.0;
+  bf_trans.transform.translation.y = 0.0;
+  bf_trans.transform.translation.z = 0.28;
+  if (publish_global2imu_tf) {
+    mTfBr->sendTransform(bf_trans);
   }
 
   // Loop through each camera calibration and publish it

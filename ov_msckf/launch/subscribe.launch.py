@@ -13,7 +13,7 @@ launch_args = [
         name="ov_enable", default_value="true", description="enable OpenVINS node"
     ),
     DeclareLaunchArgument(
-        name="rviz_enable", default_value="false", description="enable rviz node"
+        name="rviz_enable", default_value="true", description="enable rviz node"
     ),
     DeclareLaunchArgument(
         name="config",
@@ -22,7 +22,7 @@ launch_args = [
     ),
     DeclareLaunchArgument(
         name="config_path",
-        default_value="",
+        default_value="src/ov_msckf/config/estimator_config.yaml",
         description="path to estimator_config.yaml. If not given, determined based on provided 'config' above",
     ),
     DeclareLaunchArgument(
